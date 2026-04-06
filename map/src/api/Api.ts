@@ -19,6 +19,7 @@ import { getTranslation, tr } from '@/translation/Translation'
 import * as config from 'config'
 import { POIQuery } from '@/pois/AddressParseResult'
 import { getMaxDistance } from '@/stores/QueryStore'
+import { buildDynamicCustomModel, globalCrimeDictionary } from '@/App'
 
 interface ApiProfile {
     name: string
@@ -215,6 +216,7 @@ export class ApiImpl implements Api {
             // not always true, but most of the time :)
             throw new Error(tr('route_timed_out'))
         } else if (response.status === 400) {
+            console.log("Error getting route")
             const errorResult = (await response.json()) as ErrorResponse
             let message = errorResult.message
             if (errorResult.hints && errorResult.hints.length > 0) {
@@ -270,11 +272,13 @@ export class ApiImpl implements Api {
     }
 
     static createRequest(args: RoutingArgs): RoutingRequest {
+
         let profileConfig = config.profiles ? (config.profiles as any)[args.profile] : {}
         let details = config.request?.details ? config.request.details : []
         // don't query all path details for all profiles (e.g. foot_network and get_off_bike are not enabled for motor vehicles)
         if (profileConfig?.details) details = [...details, ...profileConfig.details] // don't modify original arrays!
-
+        const tieredCustomModel = buildDynamicCustomModel(globalCrimeDictionary);
+        console.log("Using custom model: " + JSON.stringify(tieredCustomModel))
         const request: RoutingRequest = {
             points: args.points,
             profile: args.profile,
@@ -285,6 +289,7 @@ export class ApiImpl implements Api {
             points_encoded_multiplier: 1e6,
             ...profileConfig,
             details: details,
+            custom_model: tieredCustomModel
         }
 
         if (config.request?.snapPreventions) request.snap_preventions = config.request?.snapPreventions
@@ -463,3 +468,4 @@ export class ApiImpl implements Api {
         return profile.includes('truck')
     }
 }
+

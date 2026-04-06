@@ -48,9 +48,12 @@ import LocationButton from '@/map/LocationButton'
 import { SettingsContext } from '@/contexts/SettingsContext'
 import usePOIsLayer from '@/layers/UsePOIsLayer'
 import useCurrentLocationLayer from '@/layers/UseCurrentLocationLayer'
-
+import { latLngToCell, cellToBoundary, cellToLatLng } from 'h3-js';
+import crimeData from '../crimePoints.json';
 export const POPUP_CONTAINER_ID = 'popup-container'
 export const SIDEBAR_CONTENT_ID = 'sidebar-content'
+
+export let globalCrimeDictionary: Record<string, number> = {}
 
 export default function App() {
     const [settings, setSettings] = useState(getSettingsStore().state)
@@ -177,6 +180,55 @@ interface LayoutProps {
     drawAreas: boolean
 }
 
+export function buildDynamicCustomModel(crimeDictionary: Record<string, number>) {
+    const buckets: Record<string, number[][][][]> = {
+        extreme: [],
+        high: [],    
+        medium: [],  
+        low: []      
+    };
+
+    Object.entries(crimeDictionary).forEach(([hexId, count]) => {
+        
+        console.log(hexId,count)
+        console.log(cellToLatLng(hexId))
+        const corners = cellToBoundary(hexId).map(coord => [coord[1], coord[0]]);
+        corners.push(corners[0]); 
+        
+        const polygonCoords = [corners]; 
+
+        if (count >= 30) {
+            buckets.extreme.push([corners]);
+        } else if (count >= 15) {
+            buckets.high.push([corners]);
+        } else if (count >= 5) {
+            buckets.medium.push([corners]);
+        } else {
+            buckets.low.push([corners]);
+        }
+    });
+
+    const areas: Record<string, any> = {};
+    const priority: { if: string; multiply_by: number }[] = [];
+
+    const addTierToModel = (tierName: string, polyData: any[], penaltyWeight: number) => {
+        if (polyData.length > 0) {
+            areas[tierName] = {
+                "type": "Feature",
+                "geometry": { "type": "MultiPolygon", "coordinates": polyData }
+            };
+            priority.push({ "if": `in_${tierName}`, "multiply_by": penaltyWeight });
+        }
+    };
+
+    addTierToModel("extreme_danger", buckets.extreme, 0.1); 
+    addTierToModel("high_danger", buckets.high, 0.3);       
+    addTierToModel("medium_danger", buckets.medium, 0.6);   
+    addTierToModel("low_danger", buckets.low, 0.9);         
+
+    return { priority, areas };
+}
+
 function LargeScreenLayout({
     query,
     route,
@@ -189,6 +241,23 @@ function LargeScreenLayout({
 }: LayoutProps) {
     const [showSidebar, setShowSidebar] = useState(true)
     const [showCustomModelBox, setShowCustomModelBox] = useState(false)
+
+
+useEffect(() => {
+    const H3_RESOLUTION = 9; 
+    const localCrimeCounts: Record<string, number> = {};
+
+    crimeData.forEach(crime => {
+
+        const hexId = latLngToCell(crime.lat, crime.lng, H3_RESOLUTION);
+
+        localCrimeCounts[hexId] = (localCrimeCounts[hexId] || 0) + 1;
+    });
+
+    globalCrimeDictionary = localCrimeCounts;
+
+}, []); //
+
     return (
         <>
             {showSidebar ? (
